@@ -3,7 +3,8 @@ name = "dictado"
 version = "1.0.0"
 description = "Dictado por voz a Markdown en segundo plano, con atajo global y Whisper local"
 readme = "README.md"
-license = { text = "MIT" }
+license = { text = "0BSD" }
+authors = [{ name = "Jeremías Goñi" }]
 requires-python = ">=3.10"
 dependencies = [
     "numpy",

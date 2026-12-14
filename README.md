@@ -131,4 +131,9 @@ transcribe a Markdown distinguiendo quién habló, también 100 % local.
 
 ## 📄 Licencia
 
-[MIT](LICENSE)
+[0BSD](LICENSE): hacé lo que quieras con el código (usarlo, copiarlo, modificarlo, venderlo, usarlo en el
+trabajo) sin pedir permiso ni tener que citar a nadie.
+
+---
+
+Hecho por **Jeremías Goñi** ([@jerem1as](https://github.com/jerem1as)).
