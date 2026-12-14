@@ -1,0 +1,8 @@
+.venv/
+__pycache__/
+*.egg-info/
+notas/
+*.wav
+
+# proyecto aparte (repo propio: jerem1as/meetrec)
+grabaciones_meets/

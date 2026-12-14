@@ -1,0 +1,25 @@
+[project]
+name = "dictado"
+version = "1.0.0"
+description = "Dictado por voz a Markdown en segundo plano, con atajo global y Whisper local"
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.10"
+dependencies = [
+    "numpy",
+    "PySide6-Essentials",
+    "python-xlib",
+    "faster-whisper>=1.1",
+    "nvidia-cublas-cu12",
+    "nvidia-cudnn-cu12==9.*",
+]
+
+[project.scripts]
+dictado = "dictado.__main__:main"
+
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["dictado"]
