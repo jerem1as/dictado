@@ -46,6 +46,13 @@ class Config:
     paragraph_gap: float = 1.5
     # Liberar la GPU si no se usa durante N minutos (0 = mantener el modelo siempre cargado).
     unload_after_minutes: int = 0
+    # Cuándo cargar Whisper en la GPU si todavía no está cargado. Con los dos en false se
+    # carga recién al terminar de hablar (la espera se suma a la transcripción).
+    load_on_startup: bool = True  # al abrir la app
+    load_on_record: bool = True  # al empezar a grabar: la carga (~4 s) ocurre mientras hablás
+    # Publicar el estado en PhoneBox (panel en el teléfono/tablet; ver docs/PHONEBOX.md):
+    # "auto" = sólo si PhoneBox está instalado, true = siempre, false = nunca.
+    phonebox: bool | str = "auto"
 
     @classmethod
     def load(cls) -> "Config":

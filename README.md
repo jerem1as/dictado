@@ -13,13 +13,16 @@ cuentas, y el audio nunca sale de tu máquina.
 - **Atajo global** (<kbd>Meta</kbd>+<kbd>Alt</kbd>+<kbd>D</kbd>, la tecla <kbd>Meta</kbd> es la de Windows) que funciona en cualquier app.
 - **Dos formas de usarlo**: *tocar* para empezar y tocar de nuevo para terminar, o *mantener* apretado
   mientras hablás (push-to-talk) y soltar para terminar.
-- **Rápido**: el modelo `large-v3-turbo` queda precargado en la GPU (~1,6 GB de VRAM) y el texto llega en ~1 s.
+- **Rápido**: el modelo `large-v3-turbo` queda precargado en la GPU (~2 GB de VRAM) y el texto llega en ~1 s.
+  Si preferís liberar la GPU cuando no dictás, es configurable (ver [GPU y VRAM](#-gpu-y-vram)).
 - **No ocupa el micrófono** en reposo: se abre sólo mientras dictás y se cierra al terminar.
 - **Párrafos automáticos**: una pausa de más de 1,5 s arranca un párrafo nuevo.
 - **Aviso flotante** arriba de la pantalla que no roba el foco, con nivel del micrófono en vivo.
 - **Historial**: cada dictado se guarda también como `.md` en `notas/`.
 - **Limpio**: filtra las alucinaciones típicas de Whisper con silencio ("Gracias por ver el video", "Subtítulos por…").
 - **No pierde nada**: si la transcripción falla, el audio queda guardado.
+- **Botón en el celular o la tablet** (opcional) con [PhoneBox](https://github.com/ersinkoc/phonebox): un toque
+  para empezar, otro para terminar, y el botón muestra si está escuchando o transcribiendo.
 
 ## 📸 Capturas
 
@@ -60,6 +63,7 @@ Para quitarlo: `./uninstall.sh` (no borra tus notas).
 | Hablar mientras mantenés | dejá el atajo apretado y soltalo al terminar |
 | Ver notas anteriores | clic en el ícono de la bandeja |
 | Cancelar sin transcribir | menú de la bandeja → *Cancelar dictado* |
+| Desde el celular o la tablet | botón de [PhoneBox](docs/PHONEBOX.md) |
 
 Desde la terminal (o para asignarlo a otro atajo del escritorio):
 
@@ -100,10 +104,36 @@ Al portapapeles va sólo el cuerpo (sin el título), listo para pegar.
 | `initial_prompt` | `null` | Palabras para orientar a Whisper (nombres propios, jerga) |
 | `paragraph_gap` | `1.5` | Pausa (s) que separa párrafos |
 | `unload_after_minutes` | `0` | Liberar la VRAM tras N minutos sin uso (`0` = nunca). Útil si usás la GPU para otras cosas |
+| `load_on_startup` | `true` | Cargar Whisper en la GPU al abrir la app |
+| `load_on_record` | `true` | Si Whisper no está cargado, empezar a cargarlo al empezar a grabar (la carga ocurre mientras hablás) |
+| `phonebox` | `"auto"` | Publicar el estado para el botón de PhoneBox: `"auto"` sólo si PhoneBox está instalado, `true`, `false` |
 
 Si el atajo ya lo usa otro programa, la app no lo pisa: avisa con una notificación y podés elegir otro.
 
 Log: `~/.local/state/dictado/dictado.log`.
+
+### 🎮 GPU y VRAM
+
+Por defecto Whisper se carga en la GPU al abrir la app y queda ahí: ocupa ~2 GB de VRAM (modelo + contexto
+CUDA) pero no usa la GPU ni gasta energía mientras no dictás. Cargarlo tarda ~4 s; con el modelo ya cargado,
+transcribir tarda entre 0,3 y 2 s.
+
+Si necesitás esa VRAM para otra cosa (un LLM local, juegos), combiná estas opciones:
+
+| Quiero… | `load_on_startup` | `load_on_record` | `unload_after_minutes` |
+|---|---|---|---|
+| Máxima velocidad, modelo siempre cargado (por defecto) | `true` | `true` | `0` |
+| Liberar la GPU si no dicto por un rato | `true` | `true` | `10` (o lo que quieras) |
+| GPU libre desde el arranque: cargar sólo al dictar | `false` | `true` | `10` |
+| Cargar recién al terminar de hablar (no recomendado) | `false` | `false` | `10` |
+
+Con `load_on_record`, si el modelo no está cargado se empieza a cargar en cuanto empezás a grabar. Como casi
+siempre se habla más de 4 s, la carga queda escondida y no se nota. Con dictados muy cortos sí vas a esperar
+un poco más esa vez. Con `load_on_record: false` los ~4 s de carga se suman siempre a la espera.
+
+`unload_after_minutes` se revisa cada 30 s. Cuando el modelo se libera, lo dice el log ("Sin uso: libero el
+modelo") y el tooltip de la bandeja ("Whisper sin cargar, GPU libre"). Puede quedar reservada algo de VRAM
+(el contexto CUDA, unos cientos de MB) mientras la app siga abierta.
 
 ## 🔧 Cómo funciona
 
@@ -118,11 +148,30 @@ Log: `~/.local/state/dictado/dictado.log`.
 - `transcriber.py` — [faster-whisper](https://github.com/SYSTRAN/faster-whisper) en un hilo propio con el modelo precargado; fallback CUDA fp16 → int8 → CPU.
 - `app.py` — ícono de bandeja (PySide6), aviso flotante, ventana de notas y control por socket local (`dictado toggle`…).
 
+- `phonebox.py` — opcional: publica el estado en el agente local de PhoneBox (ver abajo).
+
 **Wayland**: `XGrabKey` no funciona ahí. Asigná en las preferencias de atajos de tu escritorio un atajo
 personalizado al comando `dictado toggle`.
 
 Las capturas de este README se generan con `.venv/bin/python docs/capturas.py`, que dibuja los widgets
 reales de la app con textos de ejemplo.
+
+## 📱 Botón en el celular o la tablet (PhoneBox)
+
+Si usás [PhoneBox](https://github.com/ersinkoc/phonebox), que convierte un teléfono o una tablet en un panel para la
+PC, podés tener un botón de 1×1 que empieza y termina el dictado:
+
+<p align="center"><img src="docs/img/phonebox.png" width="760" alt="Estados del botón de PhoneBox: listo, escuchando, sin audio, transcribiendo, copiado, sin voz y apagado"></p>
+
+```bash
+python3 phonebox/instalar.py --listar                    # páginas y celdas libres
+python3 phonebox/instalar.py --pagina ID --x 4 --y 0     # agrega el botón y sus dos accesos directos
+dictado quit && dictado                                  # para que empiece a publicar su estado
+```
+
+El botón cambia de color según el estado: listo, escuchando (con cronómetro), transcribiendo y copiado. El texto
+queda en el portapapeles de la PC, como siempre. Instalación a mano, cómo funciona por dentro, el formato del estado
+y solución de problemas: **[docs/PHONEBOX.md](docs/PHONEBOX.md)**.
 
 ## 🔗 Proyecto hermano
 

@@ -30,6 +30,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout, QWidget,
 )
 
+from . import phonebox
 from .config import CONFIG_FILE, STATE_DIR, Config
 from .recorder import Recorder, RecorderError, save_wav
 from .transcriber import Transcriber, build_markdown, to_paragraphs
@@ -230,6 +231,11 @@ class DictadoApp(QObject):
         self.started_by_press = False
         self.rec_when: datetime | None = None
         self.hotkey_ok = False
+        # último resultado, para avisarle a PhoneBox (resultado, contador) y si falta audio del mic
+        self.result_kind, self.result_n = "", 0
+        self.no_audio = False
+        self.phonebox = phonebox.Publisher() if phonebox.enabled(cfg.phonebox) else None
+        self.heartbeat = QTimer(self, interval=phonebox.HEARTBEAT * 1000, timeout=self.publish_state)
 
         self.icons = {k: mic_icon(c) for k, c in
                       (("idle", GRAY), ("rec", RED), ("busy", ORANGE), ("ready", "#cfd8dc"))}
@@ -275,8 +281,11 @@ class DictadoApp(QObject):
             log.error("No se pudo abrir el canal de control: %s", self.server.errorString())
         self.hotkey_ok = True
         self.hotkey.start()
-        self.transcriber.preload()
+        if self.cfg.load_on_startup:
+            self.transcriber.preload()
         self.refresh_tray()
+        if self.phonebox:
+            self.heartbeat.start()
         return True
 
     # --- estado visible ----------------------------------------------------------------
@@ -290,6 +299,8 @@ class DictadoApp(QObject):
             icon, tip = "idle", "Cargando Whisper…"
         elif st == "error":
             icon, tip = "idle", "Whisper no disponible (ver log)"
+        elif st == "unloaded":
+            icon, tip = "ready", "Listo para dictar (Whisper sin cargar, GPU libre)"
         else:
             icon, tip = "ready", "Listo para dictar"
         dev = f" · {self.transcriber.device[0].upper()}" if self.transcriber.device else ""
@@ -299,6 +310,34 @@ class DictadoApp(QObject):
         self.act_toggle.setText(("Terminar dictado" if self.recorder.active else "Dictar")
                                 + f"  ({self.cfg.hotkey})")
         self.act_cancel.setEnabled(self.recorder.active)
+        self.publish_state()
+
+    def set_result(self, kind: str) -> None:
+        self.result_kind, self.result_n = kind, self.result_n + 1
+
+    def publish_state(self) -> None:
+        """Avisa el estado a PhoneBox (si está activado). Ver dictado/phonebox.py."""
+        if not self.phonebox:
+            return
+        st = self.transcriber.state
+        if self.recorder.active:
+            estado = "escuchando"
+        elif self.pending:
+            estado = "transcribiendo"
+        elif st == "loading":
+            estado = "cargando"
+        elif st == "error":
+            estado = "error"
+        else:
+            estado = "listo"
+        self.phonebox.publish({
+            "estado": estado,
+            "segundos": round(self.recorder.elapsed(), 1) if self.recorder.active else 0,
+            "max": self.cfg.max_seconds,
+            "sin_audio": self.no_audio and self.recorder.active,
+            "resultado": self.result_kind,
+            "n": self.result_n,
+        })
 
     def play(self, name: str) -> None:
         path = self.sounds.get(name)
@@ -352,8 +391,13 @@ class DictadoApp(QObject):
         except RecorderError as e:
             self.overlay.show_state("error", str(e), RED, 5000)
             self.play("error")
+            self.set_result("error")
+            self.publish_state()
             return False
+        if self.cfg.load_on_record and self.transcriber.state == "unloaded":
+            self.transcriber.preload()  # se carga mientras hablás, no después
         self.rec_when = datetime.now().astimezone()
+        self.no_audio = False
         self.play("start")
         self.overlay.show_state("rec", "Escuchando…", RED)
         self.tick.start()
@@ -370,6 +414,7 @@ class DictadoApp(QObject):
         except RecorderError as e:
             self.overlay.show_state("error", f"Micrófono: {e}", RED, 6000)
             self.play("error")
+            self.set_result("error")
             self.refresh_tray()
             return
         self.play("stop")
@@ -386,6 +431,7 @@ class DictadoApp(QObject):
             self.tick.stop()
             self.recorder.cancel()
             self.overlay.show_state("warn", "Dictado cancelado", GRAY, 1500)
+            self.set_result("cancelado")
             self.refresh_tray()
 
     def _on_tick(self) -> None:
@@ -393,7 +439,11 @@ class DictadoApp(QObject):
             return
         el = self.recorder.elapsed()
         self.overlay.push_level(self.recorder.take_level())
-        if time.monotonic() - self.recorder.last_data > NO_AUDIO_WARN:
+        no_audio = time.monotonic() - self.recorder.last_data > NO_AUDIO_WARN
+        if no_audio != self.no_audio:
+            self.no_audio = no_audio
+            self.publish_state()
+        if no_audio:
             self.overlay.show_state("rec", "No llega audio del micrófono…", ORANGE)
         else:
             self.overlay.show_state("rec", f"Escuchando…  {int(el) // 60}:{int(el) % 60:02d}"
@@ -413,11 +463,13 @@ class DictadoApp(QObject):
             self.overlay.show_state("error", "Error al transcribir (audio guardado en notas)", RED, 6000)
             self.tray.showMessage("Dictado: error al transcribir", error[:300], QSystemTrayIcon.Critical, 8000)
             self.play("error")
+            self.set_result("error")
             self.refresh_tray()
             return
         paragraphs = to_paragraphs(segments, self.cfg.paragraph_gap)
         if not paragraphs:
             self.overlay.show_state("warn", "No se detectó voz", GRAY, 2000)
+            self.set_result("sin_voz")
             self.refresh_tray()
             return
         body, full = build_markdown(paragraphs, when, ctx["duration"])
@@ -432,6 +484,7 @@ class DictadoApp(QObject):
         else:
             msg = "Guardado ✓  " + " ".join(paragraphs)
         self.overlay.show_state("done", msg, GREEN, 3500 if not self.pending else 1500)
+        self.set_result("copiado" if self.cfg.copy_to_clipboard else "guardado")
         if self.window.isVisible():
             self.window.refresh()
         self.refresh_tray()
@@ -461,6 +514,9 @@ class DictadoApp(QObject):
 
     def quit(self) -> None:
         self.recorder.cancel()
+        if self.phonebox:
+            self.heartbeat.stop()
+            self.phonebox.close()  # el widget pasa a «apagado»
         self.tray.hide()
         self.app.quit()
 
